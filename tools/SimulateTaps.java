@@ -63,7 +63,7 @@ public class SimulateTaps {
         String dir="app/src/main/assets/";
         Decoder d=new Decoder(new FileInputStream(dir+"en_context.wmlm"),new FileInputStream(dir+"english.txt"));
         boolean show=List.of(args).contains("--all"), fresh=List.of(args).contains("--deck");
-        int level=args.length>0 && args[args.length-1].matches("[1-3]") ? Integer.parseInt(args[args.length-1]) : 3;
+        int level=args.length>0 && args[args.length-1].matches("[1-4]") ? Integer.parseInt(args[args.length-1]) : 3;
         List<String> lines=new ArrayList<>();
         if (fresh) for (int i=200;i<218;i++) for (String s:SkyRoutes.lines(i)) lines.add(s.toLowerCase(Locale.ROOT));
         else lines.addAll(Files.readAllLines(Path.of("tools/tap-corpus.txt")));

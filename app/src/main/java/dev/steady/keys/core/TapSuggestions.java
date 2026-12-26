@@ -21,7 +21,7 @@ final class TapSuggestions {
      */
     static final int COMMON=20, STANDARD=35, USUAL=60, UNCOMMON=65, OBSCURE=70;
     // Dictionary words outside the model's vocabulary, and strings in neither.
-    private static final float RARE=16, UNKNOWN=17, UNKNOWN_LETTER=.5f, PERSONAL=6, STOP=2.5f, CLIPPED=3, NEW_WORD=-1;
+    private static final float RARE=16, UNKNOWN=17, UNKNOWN_LETTER=.5f, PERSONAL=6, STOP=2.5f, CLIPPED=3, MISSPELT=1, NEW_WORD=-1;
     // Everyday shorthand that neither word list has. It is only protected, never suggested.
     private static final Set<String> CHAT=Set.of("lol","lmao","omg","idk","btw","tbh","imo","pls","plz","thx","brb",
             "ngl","fyi","asap","wifi","rn","ur","tmrw","jk","nvm","ily","smh","irl","dm","fb","gif","app","apps","url","html",
@@ -29,7 +29,10 @@ final class TapSuggestions {
             "eta","diy","bbq","ikr","wtf","bff","faq","pdf","usb","gps","ok","ty","np","hr","pm","am","tv","vs","mr","mrs","dr","st");
     // The model's vocabulary is ordered by frequency, then has a tail of rare names and noise.
     private static final int TRUSTED=17000;
-    private static final int NEVER=4, BOLD=3, BALANCED=2, CAREFUL=1;
+    // Saved rounds record these numbers. The settings call BALANCED "Careful", BOLD "Balanced" and BOLDER "Bold".
+    private static final int NEVER=5, BOLDER=4, BOLD=3, BALANCED=2, CAREFUL=1;
+    // How much likelier a different real word must be, in nats, before Bold changes one typed word into another.
+    private static final float SWITCH=1.5f, SWITCH_RIVAL=1, HUNCH=.5f;
     private final TapSearch words=new TapSearch();
     private final Set<String> modelOnly=new HashSet<>();
     void modelWord(String word) { modelOnly.add(word); }
@@ -41,6 +44,9 @@ final class TapSuggestions {
     private static float unmodeled(int grade) {
         return grade<=COMMON ? RARE-.5f : grade<=STANDARD ? RARE-.25f : grade<=USUAL ? RARE : RARE+3;
     }
+    // "Definatly" is a letter from "defiantly" and further from the word people mean by it.
+    private final Map<String,String> misspellings=new HashMap<>();
+    void misspelling(String word,String meant) { misspellings.put(word,meant); }
     int grade(String word) { return words.grade(word); }
 
     /** {@code edits} counts spelling edits and wrong boundaries. {@code gap} means a boundary moved. */
@@ -170,7 +176,7 @@ final class TapSuggestions {
     }
 
     private static int strength(float margin,float rival,Reading r,int letters) {
-        if (margin<1.5f) return NEVER;
+        if (margin<1.5f) return margin>=HUNCH && rival>=SWITCH_RIVAL ? BOLDER : NEVER;
         if (r.edits>=2 || letters<=3 && r.taps>TapSearch.SWAPPED || margin<4 || rival<1) return BOLD;
         return r.taps<=TapSearch.SWAPPED && margin>=6 && rival>=2 ? CAREFUL : BALANCED;
     }
@@ -198,6 +204,9 @@ final class TapSuggestions {
         if (n>=2 && (!dotted || !address(keys))) for (var m:words.whole(keys,points,0,profile,limit(n)))
             if (m.edits()>0) s.offer(m.word(),s.language(m.word()),m.cost(),m.edits(),false);
         boolean known=known(keys,model);
+        String meant=misspellings.get(keys);
+        if (!known && meant!=null && (words.contains(meant) || model.ids.containsKey(meant)))
+            s.offer(meant,s.language(meant),MISSPELT,1,false);
         // "weren" and "didn" are only ever the start of a contraction.
         if (!known && keys.endsWith("n") && words.contains(keys+"'t"))
             s.offer(keys+"'t",s.language(keys+"'t"),CLIPPED,1,false);
@@ -220,7 +229,7 @@ final class TapSuggestions {
             boolean contraction=best.text.replace("'","").equals(keys);
             // Two-letter entries in the word lists include many abbreviations that are more often typos.
             if (n==2 && !CHAT.contains(keys)) level=margin>=(contraction ? 5 : 6.5f) && best.edits==1 && !best.gap ? BOLD : NEVER;
-            else if (known) level=realWord(keys,best,margin,points,model.ids.containsKey(keys));
+            else if (known) level=realWord(keys,best,margin,rival,points,model.ids.containsKey(keys));
             if (dotted) level=Math.max(level,margin<4 ? NEVER : best.edits==1 ? BALANCED : BOLD);
             if (personal.contains(keys) || typed.substring(1).chars().anyMatch(Character::isUpperCase)) level=NEVER;
         }
@@ -258,11 +267,16 @@ final class TapSuggestions {
     // Both spellings are words, so the taps alone can't show a mistake. Require one touch near the
     // edge of its key and a large difference in context. A missing apostrophe can wait for the next word.
     // The model knows nothing about rarer dictionary words, so the alternative must itself be expected.
-    private int realWord(String keys,Reading best,float margin,Point[] points,boolean modeled) {
+    private int realWord(String keys,Reading best,float margin,float rival,Point[] points,boolean modeled) {
         if (best.text.endsWith("n't") && best.text.replace("'","").equals(keys)) return margin>=3 ? BALANCED : NEVER;
-        if (best.gap) return NEVER;
+        // "Its" and "it's" take the same taps, so there is no slip to weigh.
+        if (best.gap || best.text.replace("'","").equals(keys)) return NEVER;
+        // So many short words are a letter apart that the sentence has to be surer.
+        float needed=keys.length()==3 ? SWITCH+1.5f : SWITCH;
         return points!=null && keys.length()>=3 && best.edits==1 && best.text.length()==keys.length() &&
-                best.taps<=2.5f && margin>=5 && (modeled || best.score-best.taps<=8) ? BOLD : NEVER;
+                best.taps<=2.5f && margin>=5 && (modeled || best.score-best.taps<=8) ? BOLD :
+                keys.length()>=3 && best.edits==1 && margin>=needed && rival>=SWITCH_RIVAL &&
+                (modeled || best.score-best.taps<=8) ? BOLDER : NEVER;
     }
 
     /** One way to divide the taps into two words. The cost covers a space that is out of place. */
@@ -311,6 +325,8 @@ final class TapSuggestions {
         s.at(left);
         if (echo) s.offer(a,first,TapSearch.SWAPPED,1,true);
         else if (!twice && a.length()+b.length()>=3) for (var m:words.whole(keys,points,0,profile,12)) {
+            // Two real words only join into one that the model has seen and can weigh against them.
+            if (aKnown && bKnown && !model.ids.containsKey(m.word()) && !personal.contains(m.word())) continue;
             // Keep every letter. Only the space is in doubt.
             if (m.word().length()<a.length()+b.length() || fragment && m.word().charAt(m.word().length()-1)!=b.charAt(0)) continue;
             s.offer(m.word(),s.language(m.word()),m.cost(),m.edits(),true);

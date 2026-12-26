@@ -51,6 +51,11 @@ public final class Decoder {
                     grade = Integer.parseInt(word.substring(1));
                     continue;
                 }
+                int meant = word.indexOf('=');
+                if (meant > 0) {
+                    taps.misspelling(word.substring(0, meant), word.substring(meant + 1));
+                    continue;
+                }
                 taps.dictionaryWord(word);
                 if (model.ids.containsKey(word) || !WORD.matcher(word).matches()) continue;
                 // Swipes can't tell a rare word from a common one with a similar path.
@@ -215,7 +220,7 @@ public final class Decoder {
     public record TapResult(List<String> choices, int minimumLevel, String replacement) {
         TapResult(List<String> choices, int minimumLevel) { this(choices,minimumLevel,null); }
         public String correction(int level) {
-            return level > 0 && level <= 3 && level >= minimumLevel ? replacement : null;
+            return level > 0 && level <= 4 && level >= minimumLevel ? replacement : null;
         }
     }
 

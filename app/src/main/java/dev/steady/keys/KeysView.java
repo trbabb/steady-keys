@@ -271,7 +271,15 @@ final class KeysView extends View {
     // the decoder abstains from filling a slot. This permutation is its own inverse.
     private static int swapFirstTwo(int index) { return index < 2 ? 1 - index : index; }
 
-    private float stripEnd() { return getWidth() - (layoutButton || log.armed && !log.game ? 48*density : 0); }
+    /** The buttons at the right end of the strip. */
+    int cornerWidth() { return layoutButton || log.armed && !log.game ? Math.round(48 * density) : 0; }
+    int pasteWidth() { return Math.round(40 * density); }
+    private boolean paste;
+    void paste(boolean visible) {
+        if (paste != visible) invalidate();
+        paste = visible;
+    }
+    private float stripEnd() { return getWidth() - cornerWidth() - (paste ? pasteWidth() : 0); }
 
     private int choiceAt(float x) {
         if (searching || x < settingsWidth() || x >= stripEnd()) return -1;

@@ -25,9 +25,11 @@ COUNTS = ("https://files.pythonhosted.org/packages/24/61/62835c475d69872d30689f2
 COUNTS_DIGEST = "4b1c6ecffc6198be3396d5cf871c4423ca71c907c231348d352dd54d62b97473"
 # Grades, matching TapSuggestions.java. Counts are in centibels: 600 is one word in a million, 700 one in ten million.
 USUAL, UNCOMMON, OBSCURE = 60, 65, 70
+RAREST = 760
 CREDITS = """The word list (english.txt) is adapted from wordfreq 3.1.1 by Robyn Speer
 (https://github.com/rspeer/wordfreq) and SCOWL. It keeps wordfreq's more common English words, minus likely
-typos, grouped by how common they are. The adapted list is available under the Creative Commons
+typos, grouped by how common they are. Wiktionary (https://en.wiktionary.org, CC BY-SA 4.0) decides which
+of them are words, read with Wiktextract (https://kaikki.org) by Tatu Ylonen. The adapted list is available under the Creative Commons
 Attribution-ShareAlike 4.0 license: https://creativecommons.org/licenses/by-sa/4.0/
 
 wordfreq draws on Google Books Ngrams (https://books.google.com/ngrams), the Leeds Internet Corpus, Wikipedia,
@@ -130,13 +132,18 @@ def american(word):
             word.replace("ogue", "og"), word.replace("ence", "ense"))
 
 
-def add_used(groups, everywhere, count):
-    """Add words that people use often enough that they aren't slips or misspellings of something else."""
+def add_used(groups, everywhere, count, vouched):
+    """Add words that people use often enough that they aren't slips of something else."""
     have = set().union(*(groups[g] for g in groups if g <= USUAL))
     rare = 999
-    listed = {w for w in everywhere - have if re.fullmatch("[a-z]{2,24}", w) and count.get(w, rare) <= 760}
-    other = {w for w in count.keys() - have - everywhere
-             if re.fullmatch("[a-z]{3,24}", w) and count[w] <= (600 if len(w) == 3 else 720)}
+    # A rare two- or three-letter initialism is more often a slip.
+    used = {w for w in count if re.fullmatch("[a-z]{3,24}", w) and count[w] <= (RAREST if len(w) > 3 else 600)} - have
+    used -= {w[:-2] for w in count if w.endswith("n't")}
+    # Wiktionary knows the difference between a word and a misspelling. It lacks some names and brands, so
+    # the common ones that aren't a letter away from something else are fine too.
+    listed = {w for w in used if vouched.get(w)} | {w for w in used & everywhere if vouched.get(w, True)}
+    other = {w for w in used - listed - vouched.keys() if count[w] <= 625}
+    other -= {w for w in other if len(w) >= 6 and any(count.get(x, rare) <= count[w] - 150 for x in slips(w) if x != w and x in have)}
     # A typist's slip of "don't" is as likely as one of a dictionary word.
     known = [w for w in have if count.get(w, rare) <= 640]
     known += [w for w in count if re.fullmatch("[a-z]+'(t|s|m|d|re|ve|ll)", w) and count[w] <= 600]
@@ -148,9 +155,6 @@ def add_used(groups, everywhere, count):
         subprocess.run(["javac", "-nowarn", "-d", out, *map(str, core.glob("*.java")), str(root / "tools/GradeWords.java")], check=True)
         kept = set(subprocess.run(["java", "-cp", out, "dev.steady.keys.core.GradeWords", str(ROOT / "en_context.wmlm")], input="\n".join(lines),
                                   text=True, stdout=subprocess.PIPE, check=True).stdout.split())
-    kept.discard("alot")
-    # "Definately" is no slip of the finger, but it isn't a word either.
-    kept -= {w for w in other & kept if len(w) >= 6 and any(count.get(x, rare) <= count[w] - 150 for x in slips(w) if x != w and x in have)}
     for word in kept:
         if count[word] <= 600 and not have.intersection(set(american(word)) - {word}):
             grade = USUAL
@@ -158,10 +162,13 @@ def add_used(groups, everywhere, count):
             grade = UNCOMMON if count[word] <= 720 else OBSCURE
         groups[grade].add(word)
     groups[OBSCURE] -= groups[USUAL] | groups[UNCOMMON]
+    # Rarer dictionary words that Wiktionary calls misspellings or obsolete aren't worth protecting.
+    groups[OBSCURE] -= {w for w, good in vouched.items() if not good}
 
 
-def write(groups):
-    (ROOT / "english.txt").write_text("".join(f"#{g}\n" + "\n".join(sorted(w)) + "\n" for g, w in groups.items()))
+def write(groups, misspellings):
+    (ROOT / "english.txt").write_text("".join(f"#{g}\n" + "\n".join(sorted(w)) + "\n" for g, w in groups.items()) +
+                                        "".join(f"{w}={meant}\n" for w, meant in sorted(misspellings.items())))
 
 
 if __name__ == "__main__":
@@ -177,8 +184,11 @@ if __name__ == "__main__":
     extra = (Path(__file__).parent / "extra-words.txt").read_text().split()
     groups, everywhere, notice = tiers(words, fetch(SIZES, SIZES_DIGEST), extra)
     count, count_notice = counts(fetch(COUNTS, COUNTS_DIGEST))
-    add_used(groups, everywhere, count)
-    write(groups)
+    lines = (Path(__file__).parent / "wiktionary-words.txt").read_text().split()
+    add_used(groups, everywhere, count, {line[1:].partition("=")[0]: line[0] == "+" for line in lines})
+    known = set().union(*(groups[g] for g in groups if g <= UNCOMMON))
+    pairs = (line[1:].split("=") for line in lines if "=" in line)
+    write(groups, {word: meant for word, meant in pairs if word not in known})
     (ROOT / "SCOWL-LICENSE.txt").write_text(readme + "\n\nSCOWL 2020.12.07, used to grade words by size:\n\n" + notice)
     (ROOT / "WORDFREQ-LICENSE.txt").write_text(CREDITS + count_notice)
     (ROOT / "WM-LICENSE.txt").write_bytes(license_text)

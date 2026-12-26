@@ -54,6 +54,11 @@ public final class SettingsActivity extends Activity {
             });
             findPreference("developer").setOnPreferenceChangeListener((p, value) -> {
                 KeyboardSettings.developer(getActivity(), (Boolean) value);
+                refresh();
+                return true;
+            });
+            findPreference("snapshots").setOnPreferenceChangeListener((p, value) -> {
+                KeyboardSettings.snapshots(getActivity(), (Boolean) value);
                 return true;
             });
         }
@@ -87,9 +92,10 @@ public final class SettingsActivity extends Activity {
             int level = KeyboardSettings.correction(context);
             ListPreference correction = (ListPreference) findPreference("correction");
             correction.setValue(Integer.toString(level));
-            correction.setSummary(getResources().getStringArray(R.array.correction_details)[level]);
+            correction.setSummary(getResources().getStringArray(R.array.correction_details)[KeyboardSettings.correctionIndex(context)]);
             ((SwitchPreference) findPreference("sentence_caps")).setChecked(KeyboardSettings.sentenceCaps(context));
             ((SwitchPreference) findPreference("developer")).setChecked(KeyboardSettings.developer(context));
+            ((SwitchPreference) findPreference("snapshots")).setChecked(KeyboardSettings.snapshots(context));
             int words = MyWords.read(context).size();
             findPreference("words").setSummary(words == 0 ? getString(R.string.words_none) :
                     getResources().getQuantityString(R.plurals.words_saved, words, words));

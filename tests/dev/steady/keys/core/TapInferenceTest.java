@@ -166,6 +166,17 @@ public final class TapInferenceTest {
             check(d.rankTaps(w[1],w[0]).minimumLevel()>3,w[1]+" stands");
         for (String[] w:new String[][]{{"i will ","definately","definitely"},{"on a ","seperate","separate"},{"did you ","recieve","receive"}})
             expect(w[0],w[1],w[2]);
+        // A misspelling that turns up in real text is still a misspelling.
+        for (String[] w:new String[][]{{"i will ","definatly","definitely"},{"i was so ","dissapointed","disappointed"},{"see you ","tommorow","tomorrow"}})
+            expect(w[0],w[1],w[2]);
+        // One ordinary word for another. Both the tap and the sentence have to lean that way, unless Bold is on.
+        Point[] thus=toward(centers("thus"),2,Board.center('i'),.4f);
+        check("this".equals(d.rankTaps("thus","what else is like ",thus).correction(4)),"Bold fits the sentence");
+        check(d.rankTaps("thus","what else is like ",thus).correction(3)==null,"Balanced keeps a real word");
+        for (String[] w:new String[][]{{"","its"},{"","lets"},{"he picked up ","its"}})
+            check(d.rankTaps(w[1],w[0]).correction(4)==null,"Bold leaves the apostrophe out of "+w[1]);
+        check(d.rankTaps("feng shui","the ").correction(4)==null,"two words stay apart");
+        check(d.rankTaps("thus","what else is like ",centers("thus")).correction(4)==null,"a centered tap is meant");
         // Commonness never outranks a word that fits, and an obscure word is no reason to keep a typo.
         expect("please send me the ","recwipt","receipt");
         expect("he left the ","chais","chairs");

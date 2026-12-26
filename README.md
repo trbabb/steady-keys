@@ -35,9 +35,11 @@ This is experimental software. It only knows English and the QWERTY layout, and 
 
 Open them from the app icon, from Android’s keyboard list, or from the gear above Q.
 
-**Autocorrection** has four levels. *Careful* only fixes clear typos. *Balanced* is the default. *Bold* suits fast typing, and changes more names and slang along the way. *Off* still shows suggestions above the keys. Add names and unusual words to **My words** to protect them at every level.
+**Autocorrection** has four levels. *Careful* only fixes clear typos. *Balanced* is the default. *Bold* also changes a real word when another fits the sentence much better, such as “thus” to “this”. *Off* still shows suggestions above the keys. Add names and unusual words to **My words** to protect them at every level.
 
-**Developer tools** turns on the practice screen and typing games used to measure the keyboard.
+**Paste** appears above the keys whenever you have copied some text.
+
+**Developer tools**, under **Advanced** in the settings, turns on the practice screen and typing games used to measure the keyboard.
 
 ## Typing tips
 
@@ -62,4 +64,4 @@ Turn on **Developer tools** in the settings first.
 
 Steady Keys is available under the [MIT License](LICENSE). The bundled language data has its own terms.
 
-The language model is the [WM Keyboard English model](https://huggingface.co/wasi-master/wmkeyboard-context-models) by Wasi Master (MIT). Spellings come from [SCOWL](https://wordlist.aspell.net/dicts/) and [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer (the combined list is CC BY-SA 4.0), and emoji names from [Unicode CLDR](https://github.com/unicode-org/cldr). Their licenses ship in the app under **Open-source licenses**.
+The language model is the [WM Keyboard English model](https://huggingface.co/wasi-master/wmkeyboard-context-models) by Wasi Master (MIT). Spellings come from [SCOWL](https://wordlist.aspell.net/dicts/), [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer and [Wiktionary](https://en.wiktionary.org) (the combined list is CC BY-SA 4.0), and emoji names from [Unicode CLDR](https://github.com/unicode-org/cldr). Their licenses ship in the app under **Open-source licenses**.

@@ -1,6 +1,8 @@
 package dev.steady.keys.test;
 
 import android.app.*;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.Context;
 import android.os.Bundle;
@@ -252,6 +254,26 @@ public final class ShiftTest extends Instrumentation {
             touch(ACTION_DOWN,230,2228); touch(ACTION_MOVE,310,2228); touch(ACTION_UP,396,2235);
             type(" can ");
             expect("I think we can ");
+            clear();
+            // Only the boldest setting changes one ordinary word into another for a tap well inside its key.
+            for (int bold=3;bold<=4;bold++) {
+                prefs.edit().putInt("tap_correction",bold).commit();
+                type("what else is like th"); tap(990,2228); type("s ");
+                expect("what else is like "+(bold==3 ? "thus " : "this "));
+                clear();
+            }
+            prefs.edit().putInt("tap_correction",3).commit();
+            // The paste button appears with the clip and leaves with it.
+            var clipboard=getTargetContext().getSystemService(ClipboardManager.class);
+            type("go ");
+            runOnMainSync(() -> clipboard.setPrimaryClip(ClipData.newPlainText("test","two words")));
+            SystemClock.sleep(300);
+            tap(1370,2040);
+            expect("go two words");
+            type("x");
+            expect("go two wordsx");
+            runOnMainSync(clipboard::clearPrimaryClip);
+            SystemClock.sleep(300);
             clear();
             // A word typed in front of another one is corrected and suggested by itself.
             for (boolean pick:new boolean[]{false,true}) {

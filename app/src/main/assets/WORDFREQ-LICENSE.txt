@@ -1,6 +1,7 @@
 The word list (english.txt) is adapted from wordfreq 3.1.1 by Robyn Speer
 (https://github.com/rspeer/wordfreq) and SCOWL. It keeps wordfreq's more common English words, minus likely
-typos, grouped by how common they are. The adapted list is available under the Creative Commons
+typos, grouped by how common they are. Wiktionary (https://en.wiktionary.org, CC BY-SA 4.0) decides which
+of them are words, read with Wiktextract (https://kaikki.org) by Tatu Ylonen. The adapted list is available under the Creative Commons
 Attribution-ShareAlike 4.0 license: https://creativecommons.org/licenses/by-sa/4.0/
 
 wordfreq draws on Google Books Ngrams (https://books.google.com/ngrams), the Leeds Internet Corpus, Wikipedia,

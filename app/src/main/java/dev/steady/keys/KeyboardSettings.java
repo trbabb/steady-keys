@@ -7,8 +7,23 @@ final class KeyboardSettings {
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("keyboard", Context.MODE_PRIVATE);
     }
+    // Off, Careful, Balanced and Bold. Saved rounds record these numbers, so they keep their meaning. A 1 is
+    // from an earlier, even milder setting.
+    private static final int[] LEVELS = {0, 2, 3, 4};
     static int correction(Context context) {
-        return prefs(context).getInt("tap_correction", 2);
+        return LEVELS[correctionIndex(context)];
+    }
+    /** The position of the current strength in the settings. */
+    static int correctionIndex(Context context) {
+        return switch (prefs(context).getInt("tap_correction", 3)) {
+            case 0 -> 0;
+            case 1, 2 -> 1;
+            case 3 -> 2;
+            default -> 3;
+        };
+    }
+    static void correctionIndex(Context context, int index) {
+        correction(context, LEVELS[index]);
     }
     static void correction(Context context, int level) {
         prefs(context).edit().putInt("tap_correction", level).apply();
@@ -25,10 +40,9 @@ final class KeyboardSettings {
     }
     static void developer(Context context, boolean enabled) {
         prefs(context).edit().putBoolean("developer_tools", enabled).apply();
-        if (!enabled) snapshots(context, false);
     }
     static boolean snapshots(Context context) {
-        return prefs(context).getBoolean("developer_snapshots", false);
+        return developer(context) && prefs(context).getBoolean("developer_snapshots", false);
     }
     static void snapshots(Context context, boolean enabled) {
         prefs(context).edit().putBoolean("developer_snapshots", enabled).apply();

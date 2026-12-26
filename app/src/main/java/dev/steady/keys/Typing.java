@@ -1,6 +1,6 @@
 package dev.steady.keys;
 
-import android.content.Context;
+import android.content.*;
 import android.content.res.AssetManager;
 import android.os.*;
 import android.view.*;
@@ -51,6 +51,8 @@ final class Typing implements KeysView.Listener {
     private boolean allowReplay;
     private Runnable submitSentence;
     private final EditorMotion motion = new EditorMotion();
+    private final ClipboardManager clipboard;
+    private final ClipboardManager.OnPrimaryClipChangedListener clipChanged = this::refreshClip;
     private Board automaticLayout;
     private String caption;
     private boolean restrictedDefault, secure;
@@ -60,6 +62,7 @@ final class Typing implements KeysView.Listener {
         this.connection = connection;
         this.practice = practice;
         crossing = new CrossingFile(context);
+        clipboard = context.getSystemService(ClipboardManager.class);
         keys = new KeysView(context, this, practice);
         AssetManager assets = context.getAssets();
         worker.execute(() -> {
@@ -73,7 +76,7 @@ final class Typing implements KeysView.Listener {
                 });
             }
         });
-        view = new EmojiKeyboard(context, keys, this::commitKey, switchKeyboard, this::capsChanged, this::applyLayout, this::enqueue);
+        view = new EmojiKeyboard(context, keys, this::commitKey, switchKeyboard, this::paste, this::capsChanged, this::applyLayout, this::enqueue);
     }
 
     void start(Board layout, boolean restricted, int action, String caption) {
@@ -128,6 +131,28 @@ final class Typing implements KeysView.Listener {
         clearStrip();
         refreshCaps();
         selectionChanged();
+        clipboard.addPrimaryClipChangedListener(clipChanged);
+        refreshClip();
+    }
+
+    // Only the description. Android tells people when an app reads the clip itself, and it may be a password.
+    private void refreshClip() {
+        ClipDescription about = clipboard.getPrimaryClipDescription();
+        view.clip(active && about != null && about.hasMimeType("text/*"));
+    }
+
+    private void paste() {
+        enqueue(() -> {
+            InputConnection ic = connection.get();
+            ClipData clip = clipboard.getPrimaryClip();
+            CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+            if (ic == null || text == null || text.length() == 0) return;
+            run.clear();
+            // Keep the clip out of snapshots.
+            keys.log.target(null);
+            literal(ic, text.toString());
+            edited();
+        });
     }
 
     private void capsChanged() {
@@ -187,6 +212,7 @@ final class Typing implements KeysView.Listener {
         busy = false;
         pending.clear();
         active = false;
+        clipboard.removePrimaryClipChangedListener(clipChanged);
         pendingI = null;
         confirmed = null;
         motion.finish();

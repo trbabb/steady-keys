@@ -44,7 +44,8 @@ final class EmojiKeyboard extends LinearLayout {
     private final TextView save, explanation;
     private final TextView[] lengths=new TextView[3];
     private final Switch arm;
-    private final ImageButton snapshot;
+    private final ImageButton snapshot, paste;
+    private boolean clip;
     private final View flash;
     private final Consumer<Runnable> afterInput;
     private static final String[] LEVELS={"Off","Careful","Balanced","Bold"};
@@ -65,7 +66,7 @@ final class EmojiKeyboard extends LinearLayout {
     private List<Entry> matches = List.of();
 
     EmojiKeyboard(Context context, KeysView keys, Consumer<String> commit, Runnable switchKeyboard,
-                  Runnable capsChanged, Consumer<Board> chooseLayout, Consumer<Runnable> afterInput) {
+                  Runnable pasteClip, Runnable capsChanged, Consumer<Board> chooseLayout, Consumer<Runnable> afterInput) {
         super(context);
         BG = context.getColor(R.color.panel);
         ACCENT = context.getColor(R.color.key_accent);
@@ -132,6 +133,13 @@ final class EmojiKeyboard extends LinearLayout {
         snapshot.setContentDescription("Snapshot last actions");
         snapshot.setOnClickListener(v -> saveSnapshot());
         deck.addView(snapshot, new FrameLayout.LayoutParams(dp(48),dp(46),Gravity.END | Gravity.TOP));
+        paste = new ImageButton(context);
+        paste.setImageResource(R.drawable.paste);
+        paste.setBackgroundColor(BG);
+        paste.setPadding(0,0,0,0);
+        paste.setContentDescription(context.getString(R.string.paste));
+        paste.setOnClickListener(v -> pasteClip.run());
+        deck.addView(paste, new FrameLayout.LayoutParams(keys.pasteWidth(),dp(46),Gravity.END | Gravity.TOP));
         LinearLayout panel = column();
         settings = scroll(panel);
         LinearLayout title = row();
@@ -168,7 +176,7 @@ final class EmojiKeyboard extends LinearLayout {
             @Override public void onProgressChanged(SeekBar slider,int n,boolean fromUser) {
                 level.setText(LEVELS[n]);
                 slider.setStateDescription(LEVELS[n]);
-                if (fromUser) KeyboardSettings.correction(context,n);
+                if (fromUser) KeyboardSettings.correctionIndex(context,n);
             }
             @Override public void onStartTrackingTouch(SeekBar slider) {}
             @Override public void onStopTrackingTouch(SeekBar slider) {}
@@ -333,6 +341,7 @@ final class EmojiKeyboard extends LinearLayout {
         deck.getLayoutParams().height = height;
         int strip = keys.stripHeight(height);
         snapshot.getLayoutParams().height = strip;
+        paste.getLayoutParams().height = strip;
         layoutButton.getLayoutParams().height = strip;
         gear.getLayoutParams().height = strip;
         previews.getLayoutParams().height = strip;
@@ -489,11 +498,28 @@ final class EmojiKeyboard extends LinearLayout {
         return option;
     }
 
+    /** Offer to paste whenever there is text to paste. */
+    void clip(boolean available) {
+        clip = available;
+        refreshPaste();
+    }
+
+    // Only the typing view has room for it. Everything else covers the strip.
+    private void refreshPaste() {
+        boolean show = clip && !searching && !keys.log.game && keys.getVisibility() == VISIBLE;
+        keys.paste(show);
+        FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) paste.getLayoutParams();
+        place.rightMargin = keys.cornerWidth();
+        paste.setLayoutParams(place);
+        paste.setVisibility(show ? VISIBLE : GONE);
+    }
+
     private void openLayouts() {
         keys.cancel();
         gear.setVisibility(GONE);
         layoutButton.setVisibility(GONE);
         keys.setVisibility(INVISIBLE);
+        refreshPaste();
         settings.setVisibility(GONE);
         layouts.setVisibility(VISIBLE);
     }
@@ -507,7 +533,7 @@ final class EmojiKeyboard extends LinearLayout {
 
     private void openSettings() {
         keys.cancel();
-        strength.setProgress(KeyboardSettings.correction(getContext()));
+        strength.setProgress(KeyboardSettings.correctionIndex(getContext()));
         developer.setVisibility(KeyboardSettings.developer(getContext()) ? VISIBLE : GONE);
         settings.scrollTo(0,0);
         capture.setVisibility(GONE);
@@ -516,6 +542,7 @@ final class EmojiKeyboard extends LinearLayout {
         gear.setVisibility(GONE);
         layoutButton.setVisibility(GONE);
         keys.setVisibility(INVISIBLE);
+        refreshPaste();
         settings.setVisibility(VISIBLE);
     }
 
@@ -540,6 +567,7 @@ final class EmojiKeyboard extends LinearLayout {
         searchBar.setVisibility(GONE);
         gear.setVisibility(keys.log.game ? GONE : VISIBLE);
         keys.setVisibility(VISIBLE);
+        refreshPaste();
     }
 
     boolean back() {
@@ -573,6 +601,7 @@ final class EmojiKeyboard extends LinearLayout {
         layoutButton.setVisibility(GONE);
         keys.cancel();
         keys.setVisibility(INVISIBLE);
+        refreshPaste();
         picker.setVisibility(VISIBLE);
         update();
     }
@@ -583,6 +612,7 @@ final class EmojiKeyboard extends LinearLayout {
         picker.setVisibility(GONE);
         keys.setVisibility(VISIBLE);
         keys.search(true);
+        refreshPaste();
         searchBar.setVisibility(VISIBLE);
         previews.setVisibility(VISIBLE);
         update();

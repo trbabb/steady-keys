@@ -15,16 +15,17 @@
     </string-array>
     <string-array name="correction_values" translatable="false">
         <item>0</item>
-        <item>1</item>
         <item>2</item>
         <item>3</item>
+        <item>4</item>
     </string-array>
     <string-array name="correction_details">
         <item>Off. Suggestions still appear above the keys.</item>
-        <item>Careful. Only fixes clear typos.</item>
+        <item>Careful. Only fixes clear typos, and changes fewer names and slang.</item>
         <item>Balanced</item>
-        <item>Bold. For fast typing. Changes more names and slang.</item>
+        <item>Bold. Also changes a real word when another fits the sentence much better.</item>
     </string-array>
+    <string name="paste">Paste</string>
     <string name="settings_words">My words</string>
     <string name="words_none">Add names and spellings to keep as typed</string>
     <plurals name="words_saved">
@@ -44,5 +45,7 @@
     <string name="developer_detail">For measuring and improving the keyboard</string>
     <string name="settings_practice">Practice and typing games</string>
     <string name="practice_detail">Record practice typing and calibrate to your touch</string>
+    <string name="settings_snapshots">Snapshot button</string>
+    <string name="snapshots_detail">Adds a camera above the keys. Tap it to save your last touches and words on this device.</string>
     <string name="settings_replays">Saved replays</string>
 </resources>

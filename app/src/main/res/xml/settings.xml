@@ -22,6 +22,8 @@
             android:title="@string/developer_tools" android:summary="@string/developer_detail" />
         <Preference android:key="practice" android:persistent="false" android:dependency="developer"
             android:title="@string/settings_practice" android:summary="@string/practice_detail" />
+        <SwitchPreference android:key="snapshots" android:persistent="false" android:dependency="developer"
+            android:title="@string/settings_snapshots" android:summary="@string/snapshots_detail" />
         <Preference android:key="replays" android:persistent="false" android:dependency="developer"
             android:title="@string/settings_replays" />
     </PreferenceCategory>
