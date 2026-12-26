@@ -128,6 +128,63 @@ public final class TapInferenceTest {
         check(type(drift,p).equals("we're planning "),"the whole word "+type(drift,p));
         check(type("were lka ⌫⌫",p).equals("were lk"),"undo still returns the taps "+type("were lka ⌫⌫",p));
 
+        // Contractions sit after the noise in the model's vocabulary, but they are ordinary words.
+        for (String[] c:new String[][]{{"i ","didnt","didn't"},{"i ","wasnt","wasn't"},{"they ","werent","weren't"},{"it ","doesnt","doesn't"},
+                {"i ","csnt","can't"},{"she ","womt","won't"},{"","woukdnt","wouldn't"},{"that ","foesnt","doesn't"},{"they ","weren","weren't"}})
+            expect(c[0],c[1],c[2]);
+        for (String s:List.of("don't","can't","weren't","won't")) expect("they ",s,null);
+        check(d.rankTaps("wo","it ").choices().contains("won't"),"completes won't "+d.rankTaps("wo","it "));
+        for (String s:List.of("dont","didnt","wont","cant","can't"))
+            check(Collections.disjoint(d.rankTaps(s,"i ").choices(),List.of("dont","didnt","wont","cant")),"bare form offered for "+s);
+
+        // A closing quote or bracket finishes a word too.
+        check(type("the word \"consxiousness\" ").equals("the word \"consciousness\" "),"closing quote "+type("the word \"consxiousness\" "));
+        check(type("he left (yestetday) ").equals("he left (yesterday) "),"closing bracket");
+        // So does the second half of a compound, unless it is very short.
+        check(type("a self-reflextion ").equals("a self-reflection "),"compound "+type("a self-reflextion "));
+        for (String s:List.of("a sci-fi ","run it -vf ","a co-op ")) check(type(s).equals(s),"left alone "+type(s));
+        // Undo keeps the taps, until more letters make another word.
+        check(type("his stuggle ⌫s ").equals("his struggles "),"grew after undo "+type("his stuggle ⌫s "));
+        check(type("we met yestetday ⌫x⌫ ").equals("we met yestetday "),"still literal");
+        check(type("it is cutr ⌫\n").equals("it is cute\n"),"new line after undo "+type("it is cutr ⌫\n"));
+
+        // A short stroke right after a letter. Taps skid in the middle of a word, but "we" is this short too.
+        Swipe toE=stroke(new Point(1.6f,.5f),new Point(2.75f,.55f)), offI=stroke(new Point(7.5f,.5f),new Point(8.3f,1.1f));
+        for (String[] w:new String[][]{{"when","i will tell you "},{"think","i "},{"can",""},{"if","ask "}})
+            check(d.startsWord(w[0],"w",w[1],toE),w[1]+w[0]+" + we");
+        for (String[] t:new String[][]{{"s","w","that is "},{"t","w","we have "},{"kno","w","i "},{"vie","w","a great "},{"ans","w","what is the "}})
+            check(!d.startsWord(t[0],t[1],t[2],toE),t[0]+"|"+t[1]);
+        for (String[] t:new String[][]{{"we","in the "},{"th","this is the "},{"servat","self "},{"th","some "}})
+            check(!d.startsWord(t[0],"i",t[1],offI),t[0]+"|i");
+
+        // Words the context model has never seen, from the graded list and the supplement.
+        expect("i am a ","homuncukus","homunculus");
+        expect("that takes ","meracognition","metacognition");
+        check(d.rankTaps("trafeoff","it was a ").choices().get(0).equals("tradeoff"),"offered first");
+        // Names, brands and slang that people type all the time, but not their usual misspellings.
+        for (String[] w:new String[][]{{"please ","venmo"},{"we went to ","ikea"},{"import ","numpy"},{"the ","iphone"}})
+            check(d.rankTaps(w[1],w[0]).minimumLevel()>3,w[1]+" stands");
+        for (String[] w:new String[][]{{"i will ","definately","definitely"},{"on a ","seperate","separate"},{"did you ","recieve","receive"}})
+            expect(w[0],w[1],w[2]);
+        // Commonness never outranks a word that fits, and an obscure word is no reason to keep a typo.
+        expect("please send me the ","recwipt","receipt");
+        expect("he left the ","chais","chairs");
+        for (String[] w:new String[][]{{"she sat on the ","chaur","chair"},{"we ate ","dinnwr","dinner"},{"turn left at the ","cornwr","corner"}})
+            expect(w[0],w[1],w[2]);
+
+        // A word typed in front of another one is still a fresh word.
+        TapRun front=new TapRun();
+        String before="run a ", after="farm";
+        for (char c:"smsll".toCharArray()) {
+            var from=new EditorContext(before+after,0,before.length(),before.length());
+            before+=c;
+            front.tapped(from,new EditorContext(before+after,0,before.length(),before.length()),""+c);
+        }
+        check(front.word(new EditorContext(before+after,0,before.length(),before.length())).value().equals("smsll"),"typed in front");
+        TapRun inside=new TapRun();
+        inside.tapped(new EditorContext("fam",0,2,2),new EditorContext("farm",0,3,3),"r");
+        check(!inside.active(),"typed inside");
+
         // Unapplied or foreign edits end the run.
         TapRun run=new TapRun();
         EditorContext a=at("te"), b=at("tes");
@@ -142,6 +199,12 @@ public final class TapInferenceTest {
         run.verify(at("te"));
         check(run.word(at("te"))==null,"not applied");
         System.out.println("Passed boundary, apostrophe, period, short-word, edge, backspace and undo classes");
+    }
+
+    private static Swipe stroke(Point a,Point b) {
+        var path=new Swipe.Builder();
+        for (int i=0;i<=8;i++) path.add(new Crossing.Sample(a.x()+(b.x()-a.x())*i/8,a.y()+(b.y()-a.y())*i/8,14*i));
+        return path.finish();
     }
 
     private static EditorContext at(String s) { return new EditorContext(s,0,s.length(),s.length()); }
@@ -166,14 +229,14 @@ public final class TapInferenceTest {
                 }
                 continue;
             }
-            Point p=touches!=null ? touches[i] : c==' ' ? new Point(6,3.5f) : c=='.' ? new Point(8,3.5f) : Board.center(c);
+            Point p=touches!=null ? touches[i] : c==' ' ? new Point(6,3.5f) : c=='.' ? new Point(8,3.5f) : c>='a' && c<='z' ? Board.center(c) : null;
             var again=run.again(here,k);
             if (again!=null) {
                 text=text.substring(0,again.word().from())+again.result()+k;
                 run.corrected(at(text),again.word().value(),again.result()+k,p);
                 continue;
             }
-            if (c==' ' || c=='.') {
+            if (c==' ' || TapRun.CLOSERS.indexOf(c)>=0) {
                 var tail=run.word(here);
                 var pair=run.pair(here);
                 var decision=TapRun.decide(d,here,tail,pair,3,run.touches(tail,pair),c==' ');
@@ -184,7 +247,8 @@ public final class TapInferenceTest {
                 }
             }
             text+=k;
-            run.tapped(here,at(text),k,p);
+            if (Character.isLetter(c) || " .'".indexOf(c)>=0) run.tapped(here,at(text),k,p);
+            else run.clear();
         }
         return text;
     }

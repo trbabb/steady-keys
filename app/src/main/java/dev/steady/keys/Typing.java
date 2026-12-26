@@ -270,8 +270,11 @@ final class Typing implements KeysView.Listener {
                 (confirmed != null || at.start() == 0 || Character.isWhitespace(at.text().charAt(at.start()-1)) ||
                         ".!?,:;".indexOf(at.text().charAt(at.start()-1)) >= 0);
         Word typed = run.word(at);
+        Word whole = at.word();
+        // A word typed right in front of another one stands on its own.
+        boolean ahead = typed!=null && whole!=null && whole.from()==typed.from() && whole.to()>typed.to();
         Word word = next ? new Word(at.start(),at.start(),"") :
-                typed!=null && typed.value().contains(".") ? typed : at.word();
+                typed!=null && (ahead || typed.value().contains(".")) ? typed : whole;
         if (word == null) return;
         boolean capitalize = next && capsEnabled() && ShiftState.sentenceStart(at.before(),true);
         Swipe saved = next ? null : history.get(at, word);
@@ -323,9 +326,36 @@ final class Typing implements KeysView.Listener {
         if (at != null) worker.execute(() -> { if (decoder != null) decoder.prepare(at.before()); });
     }
 
-    @Override public void swipe(Swipe stroke, ShiftState.Mode mode) {
-        if (privateField) return;
+    /** Let the words so far decide between the next letter and a short swiped word. Later taps wait their turn. */
+    @Override public void skid(String key, Swipe stroke, ShiftState.Mode mode, Board.Point point) {
         ReplayLog.Action trace=keys.actionRecord;
+        enqueue(() -> {
+            EditorContext at=cursor(connection.get());
+            Word typed=at==null || !at.collapsed() ? null : at.word();
+            if (privateField || typed==null || typed.to()!=at.start()) {
+                tap(key,mode,point,trace);
+                return;
+            }
+            int token=generation;
+            busy=true;
+            worker.execute(() -> {
+                boolean word=decoder!=null && decoder.startsWord(typed.value(),key,at.text().substring(0,typed.from()),stroke);
+                main.post(() -> {
+                    if (token!=generation) return;
+                    // Runs ahead of anything typed since. A swipe holds the queue until it is decoded.
+                    busy=false;
+                    if (word) swipe(stroke,mode,trace);
+                    else tap(key,mode,point,trace);
+                    if (!busy) drain();
+                });
+            });
+        });
+    }
+
+    @Override public void swipe(Swipe stroke, ShiftState.Mode mode) { swipe(stroke,mode,keys.actionRecord); }
+
+    private void swipe(Swipe stroke, ShiftState.Mode mode, ReplayLog.Action trace) {
+        if (privateField) return;
         EmojiKeyboard.Query query = view.currentQuery();
         enqueue(() -> {
             // Bind the destination on lift. A closed or replaced search can
@@ -424,6 +454,10 @@ final class Typing implements KeysView.Listener {
         String selected = choice.choices[index];
         if (word.value().isEmpty()) {
             if (!literal(ic, TextEdits.prefix(choice.at) + selected)) return;
+        } else if (word.to()==choice.at.end() && word.to()<choice.at.text().length() &&
+                Character.isLetter(choice.at.text().charAt(word.to()))) {
+            selected+=" ";
+            replace(ic, choice.at, word.from(), word.to(), selected, null);
         } else if (!word.value().equals(selected)) {
             replace(ic, choice.at, word.from(), word.to(), selected, choice.stroke);
         }
@@ -475,7 +509,9 @@ final class Typing implements KeysView.Listener {
         ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
 
-    @Override public void tap(String key, ShiftState.Mode mode, Board.Point point) {
+    @Override public void tap(String key, ShiftState.Mode mode, Board.Point point) { tap(key,mode,point,keys.actionRecord); }
+
+    private void tap(String key, ShiftState.Mode mode, Board.Point point, ReplayLog.Action record) {
         EmojiKeyboard.Query query = view.currentQuery();
         if (query != null) {
             enqueue(() -> { if (view.inSearch(query.session())) view.consume(key); });
@@ -486,7 +522,7 @@ final class Typing implements KeysView.Listener {
             return;
         }
         if (view.consume(key)) return;
-        ReplayLog.Action trace=Board.DELETE_WORD.equals(key) ? keys.log.current() : keys.actionRecord;
+        ReplayLog.Action trace=Board.DELETE_WORD.equals(key) ? keys.log.current() : record;
         if (key.length() == 1 && key.charAt(0) >= 'a' && key.charAt(0) <= 'z') {
             enqueue(() -> {
                 InputConnection ic = connection.get();
@@ -568,8 +604,9 @@ final class Typing implements KeysView.Listener {
             if (ic==null) return;
             keys.log.target(trace);
             boolean deleted=Board.DELETE.equals(key);
-            boolean separator=key.length()==1 && " .!?;:,".contains(key);
-            EditorContext at=separator || "'’".contains(key) || run.canUndo() || deleted && run.active() ? cursor(ic) : null;
+            boolean separator=key.length()==1 && (key.equals(" ") || TapRun.CLOSERS.contains(key));
+            boolean newline=Board.ENTER.equals(key) && (action==EditorInfo.IME_ACTION_NONE || action==EditorInfo.IME_ACTION_UNSPECIFIED);
+            EditorContext at=separator || newline || "'’".contains(key) || run.canUndo() || deleted && run.active() ? cursor(ic) : null;
             if (deleted) {
                 Word undo=run.undo(at);
                 if (undo!=null) {
@@ -580,10 +617,11 @@ final class Typing implements KeysView.Listener {
                     return;
                 }
             }
-            TapRun.Again again=separator && !privateField ? run.again(at,key) : null;
+            String mark=newline ? "\n" : key;
+            TapRun.Again again=(separator || newline) && !privateField ? run.again(at,mark) : null;
             if (again!=null) {
-                replace(ic,at,again.word().from(),again.word().to(),again.result()+key,null);
-                run.corrected(cursor(ic),again.word().value(),again.result()+key,point);
+                replace(ic,at,again.word().from(),again.word().to(),again.result()+mark,null);
+                run.corrected(cursor(ic),again.word().value(),again.result()+mark,point);
                 if (trace!=null) trace.label=again.word().value()+" → "+again.result();
                 edited();
                 return;
@@ -608,8 +646,7 @@ final class Typing implements KeysView.Listener {
                 case Board.DELETE_WORD, Board.DELETE -> backspace(ic,Board.DELETE_WORD.equals(key));
                 case Board.ENTER -> {
                     edits.clear();
-                    if (action==EditorInfo.IME_ACTION_NONE || action==EditorInfo.IME_ACTION_UNSPECIFIED ||
-                            !ic.performEditorAction(action)) literal(ic,"\n");
+                    if (newline || !ic.performEditorAction(action)) literal(ic,"\n");
                 }
                 default -> {
                     if (literal(ic,key) && part && !privateField) {

@@ -1,0 +1,27 @@
+The word list (english.txt) is adapted from wordfreq 3.1.1 by Robyn Speer
+(https://github.com/rspeer/wordfreq) and SCOWL. It keeps wordfreq's more common English words, minus likely
+typos, grouped by how common they are. The adapted list is available under the Creative Commons
+Attribution-ShareAlike 4.0 license: https://creativecommons.org/licenses/by-sa/4.0/
+
+wordfreq draws on Google Books Ngrams (https://books.google.com/ngrams), the Leeds Internet Corpus, Wikipedia,
+ParaCrawl (https://paracrawl.eu), OPUS OpenSubtitles 2018 (http://www.opensubtitles.org/), Twitter and the
+SUBTLEX word lists by Marc Brysbaert et al., which are freely available
+(http://crr.ugent.be/programs-data/subtitle-frequencies).
+
+Robyn Speer. (2022). rspeer/wordfreq: v3.0 (v3.0.2). Zenodo. https://doi.org/10.5281/zenodo.7199437
+
+wordfreq's own license:
+
+Copyright 2022 Robyn Speer
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.

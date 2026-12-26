@@ -72,6 +72,10 @@ public final class RevisitTest {
         check(d.suggestTaps("quuxv","").contains("quuxville"), "personal completion");
         d.setPersonalWords(Set.of());
         check(!d.suggestTaps("quuxv","").contains("quuxville"), "remove personal completion");
+        // Forgetting a personal word leaves the built-in one alone.
+        d.setPersonalWords(Set.of("venmo"));
+        d.setPersonalWords(Set.of());
+        check(d.suggestTaps("venm","").contains("venmo"), "built-in word stays");
         for (String sample : List.of("hellothere","hellobthere","hellonthere","hellomthere","hello.there")) {
             var result=d.rankTaps(sample,"");
             check("hello there".equals(result.correction(2)), sample+" "+result);

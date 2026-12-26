@@ -52,6 +52,15 @@ public final class TimingTest {
         tap.add(new Sample(1.98f,.5f,0));
         tap.add(new Sample(1.98f,.5f,700));
         check(!tap.gliding() && Board.LETTERS.hit(1.98f,.5f).value().equals("w"), "stationary tap changed");
+        // A thumb can skid a full key while typing fast. That is still a tap. A real swipe goes further.
+        for (float[] c:new float[][]{{1.4f,185,0},{1.4f,600,1},{2.5f,185,1}}) {
+            Swipe.Builder skid = new Swipe.Builder();
+            skid.reach(Swipe.reach((long)c[1]));
+            skid.add(new Sample(2,.5f,0));
+            skid.add(new Sample(2+c[0],.5f,90));
+            check(skid.gliding() == (c[2]==1), c[0]+" keys, "+c[1]+" ms after a letter");
+            check(skid.doubtful() == (c[2]==0), "short stroke is settled by its words");
+        }
     }
 
     private static void confidence() {

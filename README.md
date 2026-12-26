@@ -62,4 +62,4 @@ Turn on **Developer tools** in the settings first.
 
 Steady Keys is available under the [MIT License](LICENSE). The bundled language data has its own terms.
 
-The language model is the [WM Keyboard English model](https://huggingface.co/wasi-master/wmkeyboard-context-models) by Wasi Master (MIT). Spellings come from [SCOWL](https://wordlist.aspell.net/dicts/), and emoji names from [Unicode CLDR](https://github.com/unicode-org/cldr). Their licenses ship in the app under **Open-source licenses**.
+The language model is the [WM Keyboard English model](https://huggingface.co/wasi-master/wmkeyboard-context-models) by Wasi Master (MIT). Spellings come from [SCOWL](https://wordlist.aspell.net/dicts/) and [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer (the combined list is CC BY-SA 4.0), and emoji names from [Unicode CLDR](https://github.com/unicode-org/cldr). Their licenses ship in the app under **Open-source licenses**.

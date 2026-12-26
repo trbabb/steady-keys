@@ -33,7 +33,7 @@ public final class Decoder {
     private final String[] predictable = new String[WordModel.WORDS];
     private int size;
     private final TapSuggestions taps = new TapSuggestions();
-    private final List<Template> custom = new ArrayList<>();
+    private final Map<Template, Integer> custom = new HashMap<>(); // And each word's own grade, or zero.
     private Set<String> personal = Set.of();
 
     public Decoder(InputStream weights, InputStream dictionary) throws IOException {
@@ -45,9 +45,17 @@ public final class Decoder {
             if (word.length() > 1 || word.equals("a") || word.equals("i")) predictable[model.ids.get(word)] = word;
         }
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(dictionary, StandardCharsets.UTF_8))) {
+            int grade = TapSuggestions.USUAL;
             for (String word; (word = reader.readLine()) != null;) {
+                if (word.startsWith("#")) {
+                    grade = Integer.parseInt(word.substring(1));
+                    continue;
+                }
                 taps.dictionaryWord(word);
-                if (!model.ids.containsKey(word) && WORD.matcher(word).matches()) add(word);
+                if (model.ids.containsKey(word) || !WORD.matcher(word).matches()) continue;
+                // Swipes can't tell a rare word from a common one with a similar path.
+                if (grade <= TapSuggestions.USUAL) add(word);
+                taps.add(word, grade);
             }
         }
     }
@@ -62,19 +70,20 @@ public final class Decoder {
     /** Explicitly saved spellings only. Do not derive entries from an editor's text. */
     public void setPersonalWords(Set<String> words) {
         if (personal.equals(words)) return;
-        for (Template t : custom) {
+        custom.forEach((t, grade) -> {
             bucket(t.letters).remove(t);
-            taps.remove(t.word);
+            taps.add(t.word, grade);
             size--;
-        }
+        });
         custom.clear();
         personal = Set.copyOf(words);
         for (String word : personal) {
             if (!validWord(word)) continue;
             List<Template> group = bucket(word.replace("'", ""));
             if (group.stream().noneMatch(t -> t.word.equals(word))) {
+                int grade = taps.grade(word);
                 add(word);
-                custom.add(group.get(group.size() - 1));
+                custom.put(group.get(group.size() - 1), grade);
             }
         }
     }
@@ -85,7 +94,7 @@ public final class Decoder {
     }
 
     private void add(String word) {
-        taps.add(word);
+        taps.add(word, TapSuggestions.USUAL);
         String letters = word.replace("'", "");
         if (letters.length() < 2 || letters.length() > 24) return;
         float length = 0;
@@ -225,6 +234,15 @@ public final class Decoder {
         if (typed.indexOf(' ')>=0) return taps.joins(typed,left,model,personal,points);
         model.prepare(left);
         return taps.suggest(typed, left, model, personal, points, space);
+    }
+
+    /**
+     * A short stroke right after a tapped letter can be the next letter, from a finger that skidded, or a
+     * short swiped word like "we". Compare finishing the word that way with starting another one.
+     */
+    public boolean startsWord(String typed, String key, String left, Swipe stroke) {
+        List<Choice> words = decode(stroke, left + typed, true);
+        return taps.startsWord(typed, key, left, model, personal, words, (float) LANGUAGE_SCALE);
     }
 
     /** Only explicit revisits may look ahead. Ordinary decoding and game scores stay causal. */

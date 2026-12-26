@@ -15,11 +15,17 @@ final class TapSuggestions {
     private static final String ALPHABET = "abcdefghijklmnopqrstuvwxyz'";
     private static final Set<String> DOMAINS = Set.of("com","net","org","edu","gov","co","uk","me","io","ai",
             "app","dev","us","ca","de","fr","au","it","tv","in","info","xyz","tech","site","online");
+    /**
+     * Grades of dictionary words, by how many words are at least that common. Swipes only consider the usual ones.
+     * Uncommon ones are words worth leaving alone. An obscure one is more likely a typo.
+     */
+    static final int COMMON=20, STANDARD=35, USUAL=60, UNCOMMON=65, OBSCURE=70;
     // Dictionary words outside the model's vocabulary, and strings in neither.
-    private static final float RARE=16, UNKNOWN=17, UNKNOWN_LETTER=.5f, PERSONAL=6, STOP=2.5f;
+    private static final float RARE=16, UNKNOWN=17, UNKNOWN_LETTER=.5f, PERSONAL=6, STOP=2.5f, CLIPPED=3, NEW_WORD=-1;
     // Everyday shorthand that neither word list has. It is only protected, never suggested.
     private static final Set<String> CHAT=Set.of("lol","lmao","omg","idk","btw","tbh","imo","pls","plz","thx","brb",
             "ngl","fyi","asap","wifi","rn","ur","tmrw","jk","nvm","ily","smh","irl","dm","fb","gif","app","apps","url","html",
+            "ofc","omw","iirc","afaik","imho","tldr","fwiw","rofl","bc","cuz","ppl","sth","smth","llm","llms","gpu","cpu","api","json","sql",
             "eta","diy","bbq","ikr","wtf","bff","faq","pdf","usb","gps","ok","ty","np","hr","pm","am","tv","vs","mr","mrs","dr","st");
     // The model's vocabulary is ordered by frequency, then has a tail of rare names and noise.
     private static final int TRUSTED=17000;
@@ -28,8 +34,14 @@ final class TapSuggestions {
     private final Set<String> modelOnly=new HashSet<>();
     void modelWord(String word) { modelOnly.add(word); }
     void dictionaryWord(String word) { modelOnly.remove(word); }
-    void add(String word) { words.add(word); }
-    void remove(String word) { words.remove(word); }
+    void add(String word,int grade) { words.add(word,grade); }
+
+    // The context model can't score these words, so commonness barely does more than order them among
+    // themselves. All of them are long shots: a word that fits the sentence costs 2 to 10.
+    private static float unmodeled(int grade) {
+        return grade<=COMMON ? RARE-.5f : grade<=STANDARD ? RARE-.25f : grade<=USUAL ? RARE : RARE+3;
+    }
+    int grade(String word) { return words.grade(word); }
 
     /** {@code edits} counts spelling edits and wrong boundaries. {@code gap} means a boundary moved. */
     private record Reading(String text,float score,float taps,int edits,boolean gap) {}
@@ -52,13 +64,18 @@ final class TapSuggestions {
         float language(String word) {
             float p=-model.logProbability(word);
             // Few names or abbreviations run past eight letters. Two joined words often do.
-            if (Float.isNaN(p)) p=words.contains(word) ? RARE :
+            if (Float.isNaN(p)) p=words.contains(word) ? unmodeled(words.grade(word)) :
                     UNKNOWN+UNKNOWN_LETTER*word.length()+Math.max(0,word.length()-8);
             return personal.contains(word) ? Math.min(p,PERSONAL) : p;
         }
 
+        /** Two unusual words that happen to fit the taps are a coincidence. */
+        boolean joinable(String word,float language) {
+            return language<RARE && (model.ids.containsKey(word) || personal.contains(word)) && plausible(word,model);
+        }
+
         void offer(String text,float language,float taps,int edits,boolean gap) {
-            if (text.indexOf(' ')<0 && text.indexOf('.')<0 && !plausible(text,model)) return;
+            if (text.indexOf(' ')<0 && text.indexOf('.')<0 && (!plausible(text,model) || bare(text))) return;
             best=Math.min(best,language+taps);
             readings.merge(text,new Reading(text,language+taps,taps,edits,gap),
                     (a,b)->a.score<=b.score ? a : b);
@@ -77,13 +94,18 @@ final class TapSuggestions {
     private boolean part(String s) { return s.length()>=2 || s.equals("i") || s.equals("a"); }
     private boolean known(String s, WordModel model) {
         if (CHAT.contains(s)) return true;
-        if (!words.contains(s)) return false;
-        return modelOnly.contains(s) ? model.ids.getOrDefault(s,WordModel.WORDS)<TRUSTED : true;
+        return words.contains(s) && words.grade(s)<=UNCOMMON && plausible(s,model);
     }
     private boolean plausible(String s, WordModel model) {
         if (!modelOnly.contains(s) || model.ids.getOrDefault(s,WordModel.WORDS)<TRUSTED) return true;
+        // The vocabulary lists contractions after the noise, so rank says nothing about them.
         int mark=s.indexOf('\'');
-        return mark>0 && part(s.substring(0,mark)) && words.contains(s.substring(0,mark));
+        return s.endsWith("n't") || mark>0 && part(s.substring(0,mark)) && words.contains(s.substring(0,mark));
+    }
+
+    /** "didnt" and "wont" without the apostrophe. Fine to type, never worth suggesting. */
+    private boolean bare(String s) {
+        return s.endsWith("nt") && words.contains(s.substring(0,s.length()-1)+"'t");
     }
 
     private static float limit(int letters) { return letters<=3 ? 8 : 11; }
@@ -102,7 +124,7 @@ final class TapSuggestions {
             // Short words need cleaner evidence.
             if (m.word().length()==1 && m.edits()>0 || m.word().length()==2 && m.edits()>1) continue;
             float language=s.language(m.word());
-            if (language>=RARE || !plausible(m.word(),s.model)) continue;
+            if (!s.joinable(m.word(),language)) continue;
             for (int skip=0;skip<=1;skip++) {
                 int next=m.end()+skip;
                 char c=keys.charAt(m.end());
@@ -128,7 +150,7 @@ final class TapSuggestions {
                     if (taps>15 || s.hopeless(same.score+t.cost())) continue;
                     s.at(s.left+before+h.word+" ");
                     float language=s.language(t.word());
-                    if (language<RARE && plausible(t.word(),s.model)) s.offer(before+h.word+" "+t.word(),same.score-same.taps+language,taps,same.edits+t.edits(),true);
+                    if (s.joinable(t.word(),language)) s.offer(before+h.word+" "+t.word(),same.score-same.taps+language,taps,same.edits+t.edits(),true);
                 }
         }
         if (before.isEmpty() && !dotted) for (Head h:heads.subList(0,Math.min(4,heads.size())))
@@ -176,6 +198,9 @@ final class TapSuggestions {
         if (n>=2 && (!dotted || !address(keys))) for (var m:words.whole(keys,points,0,profile,limit(n)))
             if (m.edits()>0) s.offer(m.word(),s.language(m.word()),m.cost(),m.edits(),false);
         boolean known=known(keys,model);
+        // "weren" and "didn" are only ever the start of a contraction.
+        if (!known && keys.endsWith("n") && words.contains(keys+"'t"))
+            s.offer(keys+"'t",s.language(keys+"'t"),CLIPPED,1,false);
         if (!personal.contains(keys) && (!dotted || !literalDot(keys)) && (!known || n>=6))
             splits(s,keys,points,0,"",new Head("",0,0,0,0));
         // M sits directly above the period.
@@ -202,13 +227,32 @@ final class TapSuggestions {
         // Completions are for the strip. They never compete for an automatic change on Space.
         Map<String,Float> strip=new HashMap<>();
         for (Reading r:edits) strip.put(r.text,r.score);
-        if (!dotted) for (String w:words.completions(keys)) if (w.length()>n)
-            strip.merge(w,1.6f+1.05f*(w.length()-n)+s.language(w),Math::min);
+        if (!dotted) for (String w:words.completions(keys)) {
+            // Nobody types the apostrophe, so it isn't one of the letters still to come.
+            int more=w.length()-n-(w.indexOf('\'',n)>=0 ? 1 : 0);
+            if (more>0 && !bare(w)) strip.merge(w,1.6f+1.05f*more+s.language(w),Math::min);
+        }
         List<String> best=new ArrayList<>(strip.keySet());
         best.sort(Comparator.<String,Float>comparing(strip::get).thenComparing(Comparator.naturalOrder()));
         if (best.size()>3) best=new ArrayList<>(best.subList(0,3));
         if (level<NEVER && !best.contains(correction)) best.set(best.size()-1,correction);
         return new TapResult(best,level,level<NEVER ? correction : null);
+    }
+
+    boolean startsWord(String typed,String key,String left,WordModel model,Set<String> personal,List<Decoder.Choice> swiped,float scale) {
+        String keys=typed.toLowerCase(Locale.ROOT).replace('’','\'');
+        // Letters that don't make a word yet need another letter.
+        if (swiped.isEmpty() || !part(keys) || !personal.contains(keys) && !known(keys,model)) return false;
+        Session s=new Session(left,model,personal);
+        s.at(left);
+        String longer=keys+key;
+        double sum=Math.exp(-s.language(longer));
+        for (String w:words.completions(longer)) sum+=Math.exp(-s.language(w));
+        float tap=(float)-Math.log(sum), finished=s.language(keys), swipe=Float.POSITIVE_INFINITY;
+        s.at(left+keys+" ");
+        for (Decoder.Choice c:swiped) swipe=Math.min(swipe,c.pathCost()/scale+s.language(c.word()));
+        s.at(left);
+        return finished+swipe+NEW_WORD<tap;
     }
 
     // Both spellings are words, so the taps alone can't show a mistake. Require one touch near the

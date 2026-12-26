@@ -16,20 +16,20 @@ final class TapSearch {
             EXTRA=5.5f, EXTRA_FAR=8, REPEATED=4, EXTRA_SPACE=5.5f, SWAPPED=4, FAR=9, VOWEL=6.5f;
     private static final String SPACE_NEIGHBORS="cvbnm";
 
-    // First child / next sibling keeps 83k words in a few flat arrays.
+    // First child / next sibling keeps 162k words in a few flat arrays.
     private int[] child=new int[1<<18], sibling=new int[1<<18];
     private char[] letter=new char[1<<18];
-    private boolean[] ends=new boolean[1<<18];
+    private byte[] ends=new byte[1<<18]; // Zero, or the word's size grade.
     private int size=1;
 
-    void add(String word) { ends[node(word,true)]=true; }
-    void remove(String word) {
-        int at=node(word,false);
-        if (at>0) ends[at]=false;
+    void add(String word,int grade) {
+        int at=node(word,true); // May replace the arrays.
+        ends[at]=(byte)grade;
     }
-    boolean contains(String word) {
+    boolean contains(String word) { return grade(word)>0; }
+    int grade(String word) {
         int at=node(word,false);
-        return at>0 && ends[at];
+        return at>0 ? ends[at] : 0;
     }
 
     private int node(String word,boolean create) {
@@ -65,7 +65,7 @@ final class TapSearch {
     private void complete(int at,StringBuilder text,List<String> result) {
         for (;at!=0;at=sibling[at]) {
             text.append(letter[at]);
-            if (ends[at]) result.add(text.toString());
+            if (ends[at]>0) result.add(text.toString());
             complete(child[at],text,result);
             text.setLength(text.length()-1);
         }
@@ -178,7 +178,7 @@ final class TapSearch {
                     least=Math.min(least,best);
                 }
                 if (least>limit) continue;
-                if (ends[at]) for (int j=1;j<=n;j++) if (row[j]<=limit) {
+                if (ends[at]>0) for (int j=1;j<=n;j++) if (row[j]<=limit) {
                     String w=null;
                     if (j==n || accept!=null) w=new String(word,1,d);
                     if (w==null) continue;

@@ -224,6 +224,45 @@ public final class ShiftTest extends Instrumentation {
             type("i wonder what astra will do.next?");
             expect("I wonder what astra will do next?");
             clear();
+            // Return also takes the correction back after undo. More letters make a new word.
+            type("the kitchem ");
+            tap(1330,2640); tap(1330,2840);
+            expect("the kitchen\n");
+            clear();
+            type("his stuggle ");
+            expect("his struggle ");
+            tap(1330,2640); type("s ");
+            expect("his struggles ");
+            clear();
+            type("they werent ");
+            expect("they weren't ");
+            clear();
+            // A closing quote finishes a word.
+            type("yestetday"); tap(108,2840); tap(864,2640);
+            expect("yesterday\"");
+            clear();
+            // A skid onto the next key while typing quickly is still a tap.
+            type("su");
+            touch(ACTION_DOWN,576,2640); touch(ACTION_MOVE,680,2600); touch(ACTION_UP,770,2580);
+            type("h ");
+            expect("such ");
+            clear();
+            // The same short stroke is a word when the letters before it are already one.
+            type("i think");
+            touch(ACTION_DOWN,230,2228); touch(ACTION_MOVE,310,2228); touch(ACTION_UP,396,2235);
+            type(" can ");
+            expect("I think we can ");
+            clear();
+            // A word typed in front of another one is corrected and suggested by itself.
+            for (boolean pick:new boolean[]{false,true}) {
+                runOnMainSync(() -> { editor.setText("farm"); editor.setSelection(0); });
+                SystemClock.sleep(300);
+                type("smsll");
+                if (pick) { SystemClock.sleep(700); tap(770,2040); }
+                else type(" ");
+                expect("small farm");
+                clear();
+            }
             // Roll onto Q with the second finger before releasing the quote.
             tap(108,2840);
             touch(ACTION_DOWN,864,2640);

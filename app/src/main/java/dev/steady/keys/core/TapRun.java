@@ -26,13 +26,17 @@ public final class TapRun {
     private int awaited=-1; // Cursor position after a delete the editor may not have applied yet.
     private EditorContext undone;
     private String undoneRaw, undoneResult;
+    private Point[] originalPoints;
+    private String kept; // Taps restored by undo. They stay as typed unless they grow into another word.
+    /** Marks that finish a word, apart from Space. */
+    public static final String CLOSERS=".!?;:,\")”";
 
     public void clear() {
         last=corrected=undone=null;
         awaited=-1;
         raw="";
-        points=heardPoints=null;
-        original=replacement=heard=null;
+        points=heardPoints=originalPoints=null;
+        original=replacement=heard=kept=null;
     }
 
     public void verify(EditorContext at) {
@@ -59,11 +63,12 @@ public final class TapRun {
         if (key.equals(".") || prior.contains(".")) prior=prior.substring(prior.lastIndexOf(' ')+1);
         String value=prior+key;
         Point[] prev=points, earlier=heardPoints;
+        String literal=kept;
+        boolean settled=kept!=null && raw.equals(kept) && (key.equals(" ") || key.equals("."));
         String behind=heard!=null && prior.equals(raw) && key.length()==1 && !" .".contains(key) ? heard : null;
         clear();
-        if (after==null || !after.collapsed() || !after.before().endsWith(value) ||
+        if (settled || after==null || !after.collapsed() || !after.before().endsWith(value) ||
                 value.length()>61 || !value.matches("[A-Za-z][A-Za-z'.’]*( {1,2}[A-Za-z'’]*)?") || !begins(after,value)) return;
-        if (after.end()<after.text().length() && !EditorContext.endsPronoun(after.text().codePointAt(after.end()))) return;
         if (prev!=null || point!=null) {
             points=new Point[value.length()];
             if (prev!=null) System.arraycopy(prev,prev.length-prior.length(),points,0,prior.length());
@@ -71,6 +76,7 @@ public final class TapRun {
         }
         raw=value;
         last=after;
+        kept=literal;
         if (behind!=null) {
             heard=behind+key;
             heardPoints=Arrays.copyOf(earlier,heard.length());
@@ -81,7 +87,14 @@ public final class TapRun {
     private static boolean begins(EditorContext at,String value) {
         int start=at.start()-value.length();
         if (start<0 || !at.before().endsWith(value) || start==0 && at.offset()>0) return false;
-        return start==0 || Character.isWhitespace(at.text().charAt(start-1)) || "([{\"“‘—".indexOf(at.text().charAt(start-1))>=0;
+        if (start==0) return true;
+        char prev=at.text().charAt(start-1);
+        return Character.isWhitespace(prev) || "([{\"“‘—".indexOf(prev)>=0 || compound(at,start);
+    }
+
+    /** The second half of "self-reflection", but not a list dash or a command flag. */
+    private static boolean compound(EditorContext at,int start) {
+        return start>1 && at.text().charAt(start-1)=='-' && Character.isLetter(at.text().charAt(start-2));
     }
 
     /** Erasing the last tap keeps the rest of the run. Call before the editor applies the change. */
@@ -90,9 +103,10 @@ public final class TapRun {
         if (last==null || raw.length()<2 || before.absolute(before.start())<1) { clear(); return; }
         String value=raw.substring(0,raw.length()-1);
         Point[] kept=points==null ? null : Arrays.copyOf(points,value.length()), earlier=heardPoints;
-        String behind=heard!=null && value.indexOf(' ')>=0 ? heard.substring(0,heard.length()-1) : null;
+        String behind=heard!=null && value.indexOf(' ')>=0 ? heard.substring(0,heard.length()-1) : null, literal=this.kept;
         clear();
         raw=value;
+        this.kept=literal;
         points=kept;
         if (behind!=null) {
             heard=behind;
@@ -104,7 +118,7 @@ public final class TapRun {
     public boolean active() { return last!=null || awaited>=0; }
 
     public Word pair(EditorContext at) {
-        if (last==null || !last.equals(at) || raw.length()>30 ||
+        if (last==null || !last.equals(at) || raw.equals(kept) || raw.length()>30 ||
                 !raw.matches("[A-Za-z][A-Za-z'’]+ [a-z'’]+|[A-Za-z][A-Za-z'’]*  [a-z'’]+")) return null;
         // “i” is capitalized on the boundary itself. A pending pair correction
         // would observe a stale cursor and discard the punctuation that follows it.
@@ -113,8 +127,10 @@ public final class TapRun {
     }
 
     public Word word(EditorContext at) {
-        if (last==null || !last.equals(at)) return null;
+        if (last==null || !last.equals(at) || raw.equals(kept)) return null;
         String tail=raw.substring(raw.lastIndexOf(' ')+1);
+        // "sci-fi" and "co-op" are too short to second-guess.
+        if (tail.length()<4 && compound(at,at.start()-tail.length())) return null;
         if (tail.length()<2 || tail.length()>30 || tail.endsWith(".") ||
                 tail.indexOf('.')!=tail.lastIndexOf('.')) return null;
         return new Word(at.start()-tail.length(),at.start(),tail);
@@ -143,6 +159,8 @@ public final class TapRun {
         int from=this.raw.length()-fragment.length();
         Point[] taps=points!=null && result.endsWith(" ") && fragment.matches("[A-Za-z'’]{2,}") && this.raw.endsWith(fragment) &&
                 points[from]!=null ? Arrays.copyOfRange(points,from,points.length+1) : null;
+        Point[] literal=points!=null && this.raw.endsWith(raw) ?
+                Arrays.copyOfRange(points,points.length-raw.length(),points.length) : null;
         clear();
         if (after!=null && after.collapsed() && after.before().endsWith(result)) {
             // The just-corrected word can still be the left side of "some.quiet".
@@ -162,6 +180,7 @@ public final class TapRun {
                 }
             }
             original=raw;
+            originalPoints=literal;
             replacement=result;
             corrected=after;
         }
@@ -197,18 +216,26 @@ public final class TapRun {
     /**
      * Backspace after an automatic correction restores the taps. If punctuation comes next, the
      * person was only removing the space, so offer the correction again. Space keeps the taps.
+     * More letters make it a different word, which is corrected on its own merits.
      */
     public void undone(EditorContext after) {
         String raw=original, result=replacement;
+        Point[] taps=originalPoints;
         clear();
-        if (after==null || result==null || !result.endsWith(" ") || !after.before().endsWith(raw)) return;
+        if (after==null || result==null || !after.before().endsWith(raw)) return;
+        if (raw.matches("[A-Za-z][A-Za-z'’]*( {1,2}[A-Za-z'’]*)?") && begins(after,raw)) {
+            this.raw=kept=raw;
+            points=taps;
+            last=after;
+        }
+        if (!result.endsWith(" ")) return;
         undone=after;
         undoneRaw=raw;
         undoneResult=result.substring(0,result.length()-1);
     }
     public record Again(Word word,String result) {}
     public Again again(EditorContext at,String key) {
-        if (undone==null || !undone.equals(at) || key.length()!=1 || ".!?;:,".indexOf(key)<0 || undoneResult.endsWith(".")) return null;
+        if (undone==null || !undone.equals(at) || key.length()!=1 || !key.equals("\n") && CLOSERS.indexOf(key)<0 || undoneResult.endsWith(".")) return null;
         return new Again(new Word(at.start()-undoneRaw.length(),at.start(),undoneRaw),undoneResult);
     }
 

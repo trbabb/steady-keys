@@ -27,6 +27,7 @@ final class KeysView extends View {
         void tap(String key, ShiftState.Mode mode, Board.Point point);
         void startStroke();
         void swipe(Swipe stroke, ShiftState.Mode mode);
+        void skid(String key, Swipe stroke, ShiftState.Mode mode, Board.Point point);
         void choose(int index);
         void beginCursor();
         void cursor(CursorDrag.Direction direction, int count);
@@ -79,6 +80,8 @@ final class KeysView extends View {
     private final Path ribbon = new Path();
     private float lastX, lastY, lastRadius;
     private final Swipe.Builder stroke = new Swipe.Builder();
+    private static final long NEVER = -10000;
+    private long letterTime = NEVER; // When the last touch began, if it typed a letter.
     private final Listener listener;
     private final boolean practice;
     private final Recorder recorder;
@@ -480,6 +483,7 @@ final class KeysView extends View {
         if (pressed == null) return;
         if (navigating) { log.finish("Move cursor"); return; }
         String value = pressed.value();
+        letterTime = pressed.letter() && !gliding && !alternates.active() ? downTime : NEVER;
         if (log.game && EMOJI.equals(value)) value="'";
         if (repeated) {
             ReplayLog.Action held=log.finish("Delete words");
@@ -502,6 +506,8 @@ final class KeysView extends View {
             if (choice != null) sendKey(choice, ShiftState.Mode.AUTO);
         } else if (gliding) {
             listener.swipe(stroke.finish(), letterMode);
+        } else if (stroke.doubtful() && !searching) {
+            listener.skid(value, stroke.finish(), letterMode, new Board.Point(pressX/col,(pressY-strip)/row));
         } else if (MODE.equals(value)) {
             board = board == primary ? SYMBOLS : primary;
             finishing = false;
@@ -616,7 +622,10 @@ final class KeysView extends View {
                 pressY = y;
                 if (pressed != null && pressed.value().length()==1 && !" ".equals(pressed.value()))
                     postDelayed(showAlternates, 370);
-                if (pressed != null && pressed.letter()) letterMode = shift.letterDown();
+                if (pressed != null && pressed.letter()) {
+                    letterMode = shift.letterDown();
+                    stroke.reach(Swipe.reach(downTime-letterTime));
+                }
                 if (pressed != null && DELETE.equals(pressed.value())) postDelayed(repeatDelete, 400);
                 if (pressed != null && " ".equals(pressed.value()) && !searching) postDelayed(startCursor, 260);
                 move(x, y, e.getEventTime());
